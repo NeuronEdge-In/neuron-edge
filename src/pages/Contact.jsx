@@ -63,19 +63,28 @@ function CustomSelect({ value, onChange, options, placeholder = "Select…" }) {
   );
 }
 
+const EMPTY_FORM = {
+  name: "",
+  email: "",
+  phone: "",
+  interest: "",
+  budget: "",
+  message: ""
+};
+
 export default function Contact() {
   const [params] = useSearchParams();
   const role = params.get("role");
   const [sent, setSent] = useState(false);
-  const [form, setForm] = useState({
-    name: "",
-    email: "",
-    company: "",
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState(null);
+  const [honeypot, setHoneypot] = useState("");
+  const [form, setForm] = useState(() => ({
+    ...EMPTY_FORM,
     interest: role ? "Careers" : "",
-    budget: "",
     message: role ? `I'd like to apply for the ${role} role.` : ""
-  });
-  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  }));
+  const set = (k) => (e) => setForm((prev) => ({ ...prev, [k]: e.target.value }));
   const setVal = (k) => (val) => setForm((prev) => ({ ...prev, [k]: val }));
 
   const interestOptions = [
@@ -94,10 +103,71 @@ export default function Contact() {
     "$500k+"
   ];
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
-    console.log("Contact form submission:", form);
-    setSent(true);
+    if (submitting) return;
+    setError(null);
+
+    if (honeypot.trim()) {
+      setSent(true);
+      return;
+    }
+
+    const payload = {
+      name: form.name.trim(),
+      email: form.email.trim(),
+      phone: form.phone.trim(),
+      interested_in: form.interest,
+      budget_range: form.budget,
+      message: form.message.trim()
+    };
+
+    if (!payload.name || !payload.email || !payload.phone || !payload.message) {
+      setError({ message: "Please fill in your name, email, phone, and message." });
+      return;
+    }
+
+    const endpoint = import.meta.env.VITE_CONTACT_SCRIPT_URL || company.contactEndpoint;
+    if (!endpoint) {
+      setError({ message: "Contact form endpoint is not configured. Please email us at", showFallback: true });
+      return;
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+    setSubmitting(true);
+
+    try {
+      // Apps Script Web Apps reject CORS preflight OPTIONS requests; text/plain avoids preflight
+      // while still passing raw JSON for JSON.parse(e.postData.contents).
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(payload),
+        redirect: "follow",
+        signal: controller.signal
+      });
+
+      if (!res.ok) {
+        throw new Error(`Request failed with status ${res.status}`);
+      }
+
+      const data = await res.json();
+      if (data?.status !== "success") {
+        throw new Error(data?.message || "Unexpected response from server.");
+      }
+
+      setSent(true);
+    } catch (err) {
+      const message =
+        err?.name === "AbortError"
+          ? "The request timed out. Please try again or email us at"
+          : "Could not send your message right now. Please try again or email us at";
+      setError({ message, showFallback: true });
+    } finally {
+      clearTimeout(timeoutId);
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -111,16 +181,39 @@ export default function Contact() {
                 <motion.div key="ok" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="contact__ok">
                   <div className="contact__check"><Icon name="check" size={28} /></div>
                   <h3 className="h-md">Message received.</h3>
-                  <p className="muted" style={{ marginTop: "0.5rem" }}>Thanks, {form.name.split(" ")[0] || "there"}. Someone from the team will be in touch at {form.email}.</p>
-                  <button className="btn btn-ghost" style={{ marginTop: "1.5rem" }} onClick={() => { setSent(false); setForm({ name: "", email: "", company: "", interest: "", budget: "", message: "" }); }}>Send another</button>
+                  <p className="muted" style={{ marginTop: "0.5rem" }}>Thanks, {form.name.trim().split(" ")[0] || "there"}. Someone from the team will be in touch at {form.email.trim()}.</p>
+                  <button
+                    className="btn btn-ghost"
+                    style={{ marginTop: "1.5rem" }}
+                    onClick={() => {
+                      setSent(false);
+                      setError(null);
+                      setHoneypot("");
+                      setForm(EMPTY_FORM);
+                    }}
+                  >
+                    Send another
+                  </button>
                 </motion.div>
               ) : (
                 <motion.form key="form" onSubmit={submit} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                  <div className="contact__hp" aria-hidden="true">
+                    <label htmlFor="contact-website">Website</label>
+                    <input
+                      id="contact-website"
+                      name="website"
+                      type="text"
+                      tabIndex={-1}
+                      autoComplete="off"
+                      value={honeypot}
+                      onChange={(e) => setHoneypot(e.target.value)}
+                    />
+                  </div>
                   <div className="grid grid-2" style={{ gap: "1rem" }}>
                     <div className="field"><label>Name</label><input required value={form.name} onChange={set("name")} placeholder="Ada Lovelace" /></div>
-                    <div className="field"><label>Work email</label><input required type="email" value={form.email} onChange={set("email")} placeholder="ada@company.com" /></div>
-                    <div className="field"><label>Company</label><input value={form.company} onChange={set("company")} placeholder="Company, Inc." /></div>
-                    <div className="field"><label>Interested in</label>
+                    <div className="field"><label>Email</label><input required type="email" value={form.email} onChange={set("email")} placeholder="ada@company.com" /></div>
+                    <div className="field"><label>Phone</label><input required type="tel" value={form.phone} onChange={set("phone")} placeholder="+91 98765 43210" /></div>
+                    <div className="field"><label>Interested in (optional)</label>
                       <CustomSelect
                         value={form.interest}
                         onChange={setVal("interest")}
@@ -138,8 +231,19 @@ export default function Contact() {
                     </div>
                     <div className="field" style={{ gridColumn: "1 / -1" }}><label>Message</label><textarea required rows={5} value={form.message} onChange={set("message")} placeholder="What are you trying to build, and what's getting in the way?" /></div>
                   </div>
-                  <button type="submit" className="btn btn-primary" style={{ marginTop: "1.5rem" }}>
-                    Send message <Icon name="arrow" size={16} className="arrow" />
+                  {error && (
+                    <div className="contact__error" role="alert">
+                      {error.message}
+                      {error.showFallback && (
+                        <>
+                          {" "}
+                          <a href={`mailto:${company.email}`}>{company.email}</a>.
+                        </>
+                      )}
+                    </div>
+                  )}
+                  <button type="submit" className="btn btn-primary contact__submit" disabled={submitting} style={{ marginTop: "1.5rem" }}>
+                    {submitting ? "Sending…" : <>Send message <Icon name="arrow" size={16} className="arrow" /></>}
                   </button>
                   <p style={{ fontSize: "0.75rem", color: "var(--text-3)", marginTop: "1rem" }}>By submitting you agree to our privacy policy. We never share your data.</p>
                 </motion.form>

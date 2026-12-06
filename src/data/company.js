@@ -7,6 +7,7 @@ export const company = {
   promise: "Powering intelligence, delivering innovation.",
   founded: 2022,
   email: "info@neuronedge.in",
+  contactEndpoint: "https://script.google.com/macros/s/AKfycbwZhiHiGQ-Yu1F6-AGYSCs1EogKEdYc2u47lUn124l5nzJ_-uEpb4vAs-K8-Z4F-NrI/exec",
   phone: "+91 82008 32629",
   address: "F4, Real Arcade Complex, Near Axis Bank, Pirojpura Road, Chhapi, Gujarat, India, 385210",
   offices: ["Chhapi (HQ)", "Palanpur & Banaskantha", "Ahmedabad", "Gujarat, India"],
